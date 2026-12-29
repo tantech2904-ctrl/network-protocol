@@ -1,8 +1,9 @@
 package nexus.demo;
 
-import nexus.core.DeliveryStatus;
 import nexus.core.NexusEndpoint;
 import nexus.core.SocketUdpTransport;
+import nexus.web.DataStore;
+import nexus.web.FileStore;
 import nexus.web.MessageService;
 import nexus.web.WebGateway;
 
@@ -12,6 +13,8 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.net.SocketException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.List;
@@ -22,11 +25,13 @@ import java.util.concurrent.TimeUnit;
 public class Main {
 
     public static void main(String[] args) {
+        String bindHost = "0.0.0.0";
         int webPort = 8080;
         int clientUdpPort = 5001;
         String peerHost = "127.0.0.1";
         int peerPort = 5000;
-        String mode = "A";
+        String mode = "SERVER";
+        String dataDir = "data";
 
         String envWebPort = System.getenv("PORT");
         if (envWebPort != null) {
@@ -39,6 +44,8 @@ public class Main {
         for (int i = 0; i < args.length; i++) {
             if ("--web-port".equals(args[i]) && i + 1 < args.length) {
                 webPort = Integer.parseInt(args[++i]);
+            } else if ("--bind".equals(args[i]) && i + 1 < args.length) {
+                bindHost = args[++i];
             } else if ("--udp-port".equals(args[i]) && i + 1 < args.length) {
                 clientUdpPort = Integer.parseInt(args[++i]);
             } else if ("--peer-ip".equals(args[i]) && i + 1 < args.length) {
@@ -47,8 +54,12 @@ public class Main {
                 peerPort = Integer.parseInt(args[++i]);
             } else if ("--mode".equals(args[i]) && i + 1 < args.length) {
                 mode = args[++i].toUpperCase();
+            } else if ("--data-dir".equals(args[i]) && i + 1 < args.length) {
+                dataDir = args[++i];
             }
         }
+
+        boolean serverMode = "SERVER".equals(mode);
 
         try {
             List<NexusEndpoint> backgroundPeers = new ArrayList<>();
@@ -58,14 +69,26 @@ public class Main {
                 return t;
             });
 
+            Path dataPath = Paths.get(dataDir);
+            DataStore dataStore = new DataStore(dataPath);
+            FileStore fileStore = new FileStore(dataStore);
+
             SocketUdpTransport clientTransport = new SocketUdpTransport();
             NexusEndpoint clientEndpoint = new NexusEndpoint(clientTransport);
             clientEndpoint.setPeerAddress(new InetSocketAddress(peerHost, peerPort));
             clientEndpoint.start(clientUdpPort);
 
-            MessageService messageService = new MessageService(clientEndpoint);
+            MessageService messageService = new MessageService(clientEndpoint, 500, dataStore, fileStore, serverMode);
 
-            if ("A".equals(mode)) {
+            if (serverMode) {
+                // Silent loopback NXUS UDP relay peer — acknowledges packets and verifies CRC32
+                // without injecting fake bots or auto-echo messages into user conversations.
+                SocketUdpTransport relayTrans = new SocketUdpTransport();
+                NexusEndpoint relayPeer = new NexusEndpoint(relayTrans);
+                relayPeer.setPeerAddress(new InetSocketAddress("127.0.0.1", clientUdpPort));
+                relayPeer.start(peerPort);
+                backgroundPeers.add(relayPeer);
+            } else if ("A".equals(mode)) {
                 SocketUdpTransport aliceTrans = new SocketUdpTransport();
                 NexusEndpoint alice = new NexusEndpoint(aliceTrans);
                 alice.setPeerAddress(new InetSocketAddress("127.0.0.1", clientUdpPort));
@@ -113,14 +136,15 @@ public class Main {
                 });
             }
 
-            WebGateway webGateway = new WebGateway(webPort, messageService);
+            WebGateway webGateway = new WebGateway(bindHost, webPort, messageService);
             webGateway.start();
 
-            printStartupBanner(mode, webPort, clientUdpPort, peerHost, peerPort);
+            printStartupBanner(mode, bindHost, webPort, clientUdpPort, peerHost, peerPort, dataPath.toAbsolutePath().toString());
 
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                 System.out.println("\nShutting down NEXUS system...");
                 webGateway.stop();
+                messageService.stop();
                 clientEndpoint.stop();
                 for (NexusEndpoint p : backgroundPeers) {
                     p.stop();
@@ -138,29 +162,40 @@ public class Main {
         }
     }
 
-    private static void printStartupBanner(String mode, int webPort, int udpPort, String peerHost, int peerPort) {
+    private static void printStartupBanner(
+            String mode,
+            String bindHost,
+            int webPort,
+            int udpPort,
+            String peerHost,
+            int peerPort,
+            String dataDir) {
         System.out.println("========================================================================");
-        System.out.println(" NEXUS - Network Exchange and UDP Reliability System");
+        System.out.println(" NEXUS - Multi-User Messaging Server & UDP Reliability System");
         System.out.println("========================================================================");
-        System.out.println(" Operating Mode  : " + ("A".equals(mode) ? "Mode A (Multi-Peer Local Demonstration)" : "Mode B (Two-Device Protocol)"));
+        String modeLabel = "SERVER".equals(mode)
+                ? "SERVER (Multi-User Lobby + DMs, no demo bots)"
+                : ("A".equals(mode) ? "Mode A (Multi-Peer Local Demo)" : "Mode B (Two-Device Protocol)");
+        System.out.println(" Operating Mode  : " + modeLabel);
         String httpPrefix = "http:" + "/" + "/";
-        System.out.println(" Web Gateway URL : " + httpPrefix + "localhost:" + webPort + "/");
-        System.out.println(" Local NEXUS UDP : Port " + udpPort);
-        System.out.println(" Active Peers    : Alice (5000), Bob (5002), Sensor-Alpha (5003)");
+        System.out.println(" Web Gateway     : " + httpPrefix + ("0.0.0.0".equals(bindHost) ? "localhost" : bindHost) + ":" + webPort + "/ (bind: " + bindHost + ")");
+        System.out.println(" Local NEXUS UDP : Port " + udpPort + " -> " + peerHost + ":" + peerPort);
+        System.out.println(" Data Directory  : " + dataDir);
+        System.out.println(" Max Upload Size : 5 MB");
         System.out.println("========================================================================");
-        System.out.println(" Detected Network Interfaces (Connect phone to hotspot / same LAN):");
 
-        List<String> addresses = getLocalIpv4Addresses();
-        if (addresses.isEmpty()) {
-            System.out.println("   (No external IPv4 interfaces detected. Use 127.0.0.1 for local testing)");
-        } else {
-            for (String addr : addresses) {
-                System.out.println("   Mobile Browser URL: " + httpPrefix + addr + ":" + webPort + "/");
+        if ("0.0.0.0".equals(bindHost)) {
+            System.out.println(" Detected Network Interfaces (LAN / Hotspot / Direct Access):");
+            List<String> addresses = getLocalIpv4Addresses();
+            if (addresses.isEmpty()) {
+                System.out.println("   (No external IPv4 interfaces detected. Use 127.0.0.1 for local testing)");
+            } else {
+                for (String addr : addresses) {
+                    System.out.println("   Browser URL: " + httpPrefix + addr + ":" + webPort + "/");
+                }
             }
+            System.out.println("========================================================================");
         }
-
-        System.out.println("========================================================================");
-        System.out.println(" Type /help in the web UI for showcase slash commands.");
         System.out.println(" Press Ctrl+C to terminate.");
         System.out.println("========================================================================");
     }

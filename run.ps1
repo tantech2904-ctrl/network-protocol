@@ -1,9 +1,11 @@
 param(
     [int]$webPort = 8080,
+    [string]$bind = "0.0.0.0",
     [int]$udpPort = 5001,
     [string]$peerHost = "127.0.0.1",
     [int]$peerPort = 5000,
-    [string]$mode = "A"
+    [string]$mode = "SERVER",
+    [string]$dataDir = "data"
 )
 
 $java = "java"
@@ -16,5 +18,5 @@ if (-not (Test-Path "bin\nexus\demo\Main.class")) {
     & .\build.ps1
 }
 
-& $java -cp bin nexus.demo.Main --web-port $webPort --udp-port $udpPort --peer-ip $peerHost --peer-port $peerPort --mode $mode
+& $java -cp bin nexus.demo.Main --bind $bind --web-port $webPort --udp-port $udpPort --peer-ip $peerHost --peer-port $peerPort --mode $mode --data-dir $dataDir
 

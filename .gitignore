@@ -61,3 +61,7 @@ $RECYCLE.BIN/
 *.swp
 *~
 
+# Runtime messaging data & uploads
+data/
+
+

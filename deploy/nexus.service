@@ -1,0 +1,18 @@
+[Unit]
+Description=NEXUS Multi-User Messaging Server (Java Gateway + NXUS UDP Engine)
+After=network.target
+
+[Service]
+Type=simple
+User=nexus
+Group=nexus
+WorkingDirectory=/opt/nexus
+ExecStart=/usr/bin/java -Xmx256m -cp /opt/nexus/bin nexus.demo.Main --mode server --bind 127.0.0.1 --web-port 8080 --udp-port 5001 --peer-ip 127.0.0.1 --peer-port 5000 --data-dir /opt/nexus/data
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

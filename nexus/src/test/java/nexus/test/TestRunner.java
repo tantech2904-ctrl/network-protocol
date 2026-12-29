@@ -5,6 +5,7 @@ import nexus.core.ReliabilityManagerTest;
 import nexus.core.SessionManagerTest;
 import nexus.integration.LoopbackIntegrationTest;
 import nexus.protocol.PacketCodecTest;
+import nexus.web.MessagingPlatformTest;
 import nexus.web.WebGatewayTest;
 
 public class TestRunner {
@@ -59,10 +60,20 @@ public class TestRunner {
 
         try {
             WebGatewayTest.runAllTests();
-            System.out.println("[PASS] WebGatewayTest (7 test cases)");
+            System.out.println("[PASS] WebGatewayTest (8 test cases)");
             passed++;
         } catch (Throwable t) {
             System.err.println("[FAIL] WebGatewayTest: " + t.getMessage());
+            t.printStackTrace();
+            failed++;
+        }
+
+        try {
+            MessagingPlatformTest.runAllTests();
+            System.out.println("[PASS] MessagingPlatformTest (6 test cases)");
+            passed++;
+        } catch (Throwable t) {
+            System.err.println("[FAIL] MessagingPlatformTest: " + t.getMessage());
             t.printStackTrace();
             failed++;
         }

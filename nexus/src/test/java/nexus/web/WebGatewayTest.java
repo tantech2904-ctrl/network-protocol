@@ -36,7 +36,7 @@ public class WebGatewayTest {
         gateway.handleHttpRequest("GET", "/", new HashMap<>(), new BufferedReader(new StringReader("")), htmlOut);
         String html = htmlOut.toString(StandardCharsets.UTF_8);
         TestAssert.assertTrue(html.contains("<title>NEXUS</title>"), "index.html should contain title");
-        TestAssert.assertTrue(html.contains("NEXUS Offline Messaging"), "index.html should contain description");
+        TestAssert.assertTrue(html.contains("Global Lobby"), "index.html should contain Global Lobby");
 
         ByteArrayOutputStream cssOut = new ByteArrayOutputStream();
         gateway.handleHttpRequest("GET", "/styles.css", new HashMap<>(), new BufferedReader(new StringReader("")), cssOut);

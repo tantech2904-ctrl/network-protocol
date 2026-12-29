@@ -10,29 +10,54 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 public class WebSocketSession {
+    private static final int MAX_FRAME_BYTES = 262144; // 256 KB (binary files go via HTTP POST /api/upload)
+
     private final String id;
     private final Socket socket;
     private final InputStream in;
     private final OutputStream out;
     private final Consumer<String> messageConsumer;
     private final Consumer<WebSocketSession> closeConsumer;
+    private final Consumer<WebSocketSession> activityConsumer;
     private volatile boolean open;
+    private volatile long lastActivityMs;
+    private final String clientIp;
 
     public WebSocketSession(
             Socket socket,
             Consumer<String> messageConsumer,
             Consumer<WebSocketSession> closeConsumer) throws IOException {
+        this(socket, messageConsumer, closeConsumer, null, null);
+    }
+
+    public WebSocketSession(
+            Socket socket,
+            Consumer<String> messageConsumer,
+            Consumer<WebSocketSession> closeConsumer,
+            Consumer<WebSocketSession> activityConsumer,
+            String clientIp) throws IOException {
         this.id = UUID.randomUUID().toString();
         this.socket = socket;
         this.in = socket.getInputStream();
         this.out = socket.getOutputStream();
         this.messageConsumer = messageConsumer;
         this.closeConsumer = closeConsumer;
+        this.activityConsumer = activityConsumer;
         this.open = true;
+        this.lastActivityMs = System.currentTimeMillis();
+        this.clientIp = clientIp != null ? clientIp : (socket.getInetAddress() != null ? socket.getInetAddress().getHostAddress() : "");
     }
 
     public String getId() {
         return id;
+    }
+
+    public String getClientIp() {
+        return clientIp;
+    }
+
+    public long getLastActivityMs() {
+        return lastActivityMs;
     }
 
     public boolean isOpen() {
@@ -73,7 +98,8 @@ public class WebSocketSession {
                     }
                 }
 
-                if (payloadLength > 65536) {
+                if (payloadLength < 0 || payloadLength > MAX_FRAME_BYTES) {
+                    sendClose();
                     break;
                 }
 
@@ -91,11 +117,18 @@ public class WebSocketSession {
                     }
                 }
 
+                lastActivityMs = System.currentTimeMillis();
+                if (activityConsumer != null) {
+                    activityConsumer.accept(this);
+                }
+
                 if (opcode == 0x8) {
                     sendClose();
                     break;
                 } else if (opcode == 0x9) {
                     sendPong(payload);
+                } else if (opcode == 0xA) {
+                    // Pong received — lastActivityMs already refreshed
                 } else if (opcode == 0x1) {
                     String message = new String(payload, StandardCharsets.UTF_8);
                     if (messageConsumer != null) {
@@ -150,14 +183,30 @@ public class WebSocketSession {
         }
     }
 
+    public synchronized void sendPing() {
+        if (!isOpen()) {
+            return;
+        }
+        try {
+            out.write(0x89);
+            out.write(0);
+            out.flush();
+        } catch (IOException e) {
+            close();
+        }
+    }
+
     private synchronized void sendPong(byte[] pingPayload) {
         if (!isOpen()) {
             return;
         }
         try {
+            int len = Math.min(pingPayload.length, 125);
             out.write(0x8A);
-            out.write(pingPayload.length & 0x7F);
-            out.write(pingPayload);
+            out.write(len);
+            if (len > 0) {
+                out.write(pingPayload, 0, len);
+            }
             out.flush();
         } catch (IOException ignored) {
         }
@@ -189,4 +238,3 @@ public class WebSocketSession {
         }
     }
 }
-
