@@ -21,7 +21,7 @@ fi
 sudo mkdir -p "${APP_DIR}/bin/static" "${APP_DIR}/data/messages" "${APP_DIR}/data/uploads" "${WEB_ROOT}"
 
 echo "=== [3/6] Compiling NEXUS Java server (zero external dependencies) ==="
-find "${REPO_ROOT}/nexus/src/main/java" -name "*.java" > /tmp/nexus_sources.txt
+find "${REPO_ROOT}/nexus/src/main/java" -name "*.java" ! -name "ReliabilityDemoMain.java" > /tmp/nexus_sources.txt
 sudo javac -encoding UTF-8 -d "${APP_DIR}/bin" @/tmp/nexus_sources.txt
 rm -f /tmp/nexus_sources.txt
 
